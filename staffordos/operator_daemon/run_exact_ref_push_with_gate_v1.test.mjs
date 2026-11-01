@@ -589,6 +589,43 @@ test("actual runner handles post-acceptance errors and unavailable verification"
   finally { rmSync(mismatch.root, { recursive: true, force: true }); }
 });
 
+test("confirmed success derives every final remote binding from one snapshot", () => {
+  assert.match(runnerSource, /test_gate before-final-snapshot\s+if ! snapshot "\$AFTER"/);
+  assert.match(runnerSource, /BASE_AFTER="\$\(snapshot_ref "\$AFTER" "\$BASE_REF"\)"/);
+  assert.match(runnerSource, /DEST_AFTER="\$\(snapshot_ref "\$AFTER" "\$DEST"\)"/);
+  assert.doesNotMatch(runnerSource, /(?:BASE_AFTER|DEST_AFTER)="\$\(remote_ref/);
+});
+
+test("final snapshot never confirms destination, required-ref, or lookup races", async () => {
+  const cases = [
+    ["destination changed", (fx) => git(fx.remote, ["update-ref", "refs/heads/careeros/synthetic-exact", fx.parent])],
+    ["protected base changed", (fx) => git(fx.remote, ["update-ref", "refs/heads/careeros/private-beta", fx.source])],
+    ["another advertised ref changed", (fx) => git(fx.remote, ["update-ref", "refs/heads/careeros/snapshot-race", fx.source])],
+  ];
+  for (const [name, mutate] of cases) {
+    const fx = fixture();
+    try {
+      fx.makeManifest();
+      const result = await controlled(fx, ["wait:before-final-snapshot"], "before-final-snapshot", async () => mutate(fx));
+      assert.notEqual(result.code, 0, name);
+      assert.match(result.stdout, /PUSH_RESULT_UNKNOWN/, name);
+      assert.doesNotMatch(result.stdout, /PUSH_CONFIRMED/, name);
+    } finally { rmSync(fx.root, { recursive: true, force: true }); }
+  }
+
+  const unavailable = fixture();
+  try {
+    unavailable.makeManifest();
+    const result = await controlled(unavailable, ["wait:before-final-snapshot", "unavailable:before-final-snapshot"], "before-final-snapshot", async () => {});
+    assert.notEqual(result.code, 0);
+    assert.match(result.stdout, /PUSH_RESULT_UNKNOWN/);
+    assert.doesNotMatch(result.stdout, /PUSH_CONFIRMED/);
+  } finally {
+    if (existsSync(`${unavailable.remote}.unavailable`) && !existsSync(unavailable.remote)) renameSync(`${unavailable.remote}.unavailable`, unavailable.remote);
+    rmSync(unavailable.root, { recursive: true, force: true });
+  }
+});
+
 test("exact-ref runner performs a synthetic governed push and a confirmation-only retry", () => {
   const fx = fixture();
   try {

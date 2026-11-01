@@ -752,6 +752,10 @@ chmod 400 "$NETWORK_REPO/config"
 [ "$($GIT_BIN -C "$NETWORK_REPO" cat-file -t "$SOURCE")" = commit ] && [ "$($GIT_BIN -C "$NETWORK_REPO" show -s --format=%T "$SOURCE")" = "$TREE" ] && [ "$($GIT_BIN -C "$NETWORK_REPO" show -s --format=%P "$SOURCE")" = "$PARENT" ] || { printf '%s\n' PUSH_BLOCKED_SOURCE_REVALIDATION; exit 1; }
 validate_commit_contents "$NETWORK_REPO"
 snapshot() { "$GIT_BIN" -C "$NETWORK_REPO" ls-remote --heads --tags "$REMOTE_ID" 2>/dev/null | LC_ALL=C sort > "$1"; }
+snapshot_ref() {
+  local snapshot_file="$1" ref="$2"
+  awk -v ref="$ref" '$2 == ref { if (found) exit 2; value=$1; found=1 } END { if (found) print value }' "$snapshot_file"
+}
 remote_ref() {
   local ref="$1" output="$RUNNER_TMP/remote-ref"
   "$GIT_BIN" -C "$NETWORK_REPO" ls-remote --refs "$REMOTE_ID" "$ref" > "$output" 2>/dev/null || return 1
@@ -766,7 +770,7 @@ if [ "$DB_STAFFORDNEXT_DESTINATION" = 1 ]; then BASE_REF="refs/heads/careos/staf
 if [ "$DB_STAFFORDOS_CORE_DESTINATION" = 1 ]; then BASE_REF="refs/heads/main"; EXPECTED_BASE_SHA="b21c91bf0214d02d4b6c257560c5d1e3b2fd19bc"; fi
 if [ -n "$DB_TLS_TEST_PRODUCTION_BASE" ]; then EXPECTED_BASE_SHA="$DB_TLS_TEST_PRODUCTION_BASE"; fi
 BEFORE="$RUNNER_TMP/before"; AFTER="$RUNNER_TMP/after"; if ! snapshot "$BEFORE"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
-if ! BASE_BEFORE="$(remote_ref "$BASE_REF")"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
+if ! BASE_BEFORE="$(snapshot_ref "$BEFORE" "$BASE_REF")"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
 if [ "$PR133_LEGACY_DESTINATION" = 1 ]; then
   [ -n "$BASE_BEFORE" ] || { printf '%s\n' PUSH_BLOCKED_BASE; exit 1; }
 elif [ -n "$EXPECTED_BASE_SHA" ]; then
@@ -780,7 +784,7 @@ elif [ "$STAFFORDNEXT_NODE24_DESTINATION" = 1 ]; then
 else
   [ "$BASE_BEFORE" = "$PARENT" ] || { printf '%s\n' PUSH_BLOCKED_BASE; exit 1; }
 fi
-if ! DEST_BEFORE="$(remote_ref "$DEST")"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
+if ! DEST_BEFORE="$(snapshot_ref "$BEFORE" "$DEST")"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
 CONFIRMATION_ONLY=0
 if [ "$DEST_BEFORE" = "$SOURCE" ]; then
   CONFIRMATION_ONLY=1
@@ -821,7 +825,9 @@ if [ "$TEST_MODE" = 1 ] && grep -Fxq 'inject-push-result' "$TEST_CONTROL"; then
   PUSH_CODE=1
 fi
 if [ "$TEST_LOCAL_FAILURE" = 1 ]; then PUSH_CODE=75; fi
-if ! BASE_AFTER="$(remote_ref "$BASE_REF")" || ! DEST_AFTER="$(remote_ref "$DEST")" || ! snapshot "$AFTER"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
+test_gate before-final-snapshot
+if ! snapshot "$AFTER"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
+if ! BASE_AFTER="$(snapshot_ref "$AFTER" "$BASE_REF")" || ! DEST_AFTER="$(snapshot_ref "$AFTER" "$DEST")"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
 awk -v ref="$DEST" '$2 != ref' "$BEFORE" > "$RUNNER_TMP/before-other"
 awk -v ref="$DEST" '$2 != ref' "$AFTER" > "$RUNNER_TMP/after-other"
 if [ "$DEST_AFTER" = "$SOURCE" ] && [ "$BASE_AFTER" = "$BASE_BEFORE" ] && cmp -s "$RUNNER_TMP/before-other" "$RUNNER_TMP/after-other"; then printf '%s\n' PUSH_CONFIRMED; exit 0; fi
