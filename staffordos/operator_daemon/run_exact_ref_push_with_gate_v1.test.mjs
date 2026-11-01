@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -567,14 +567,29 @@ test("actual runner handles post-acceptance errors and unavailable verification"
     finally { rmSync(fx.root, { recursive: true, force: true }); }
   }
   const unavailable = fixture();
-  try { unavailable.makeManifest(); const result = await controlled(unavailable, ["wait:after-push", "unavailable:after-push"], "after-push", async () => {}); assert.notEqual(result.code, 0); assert.match(result.stdout, /PUSH_RESULT_UNKNOWN/); rmSync(`${unavailable.remote}.unavailable`, { recursive: true, force: true }); }
+  try {
+    unavailable.makeManifest();
+    const result = await controlled(unavailable, ["wait:after-push", "unavailable:after-push"], "after-push", async () => {});
+    assert.notEqual(result.code, 0);
+    assert.match(result.stdout, /PUSH_RESULT_UNKNOWN/);
+    renameSync(`${unavailable.remote}.unavailable`, unavailable.remote);
+    const pushAttempt = join(unavailable.root, "confirmation-push-attempted");
+    const hook = join(unavailable.remote, "hooks", "pre-receive");
+    writeFileSync(hook, `#!/bin/sh\ntouch '${pushAttempt}'\nexit 1\n`);
+    chmodSync(hook, 0o700);
+    enableSyntheticControl(unavailable, []);
+    const retry = invoke(unavailable);
+    assert.equal(retry.status, 0, `${retry.stdout}${retry.stderr}`);
+    assert.equal(retry.stdout.trim(), "PUSH_CONFIRMED");
+    assert.equal(existsSync(pushAttempt), false, "confirmation-only retry attempted a push");
+  }
   finally { rmSync(unavailable.root, { recursive: true, force: true }); }
   const mismatch = fixture();
   try { mismatch.makeManifest(); installPostReceive(mismatch, `git --git-dir=\"$GIT_DIR\" update-ref refs/heads/careeros/synthetic-exact \"${mismatch.parent}\"; exit 0`); const result = invoke(mismatch); assert.notEqual(result.status, 0); assert.match(result.stdout, /PUSH_RESULT_UNKNOWN/); }
   finally { rmSync(mismatch.root, { recursive: true, force: true }); }
 });
 
-test("exact-ref runner performs a synthetic governed push and an idempotent retry", () => {
+test("exact-ref runner performs a synthetic governed push and a confirmation-only retry", () => {
   const fx = fixture();
   try {
     fx.makeManifest();
@@ -584,11 +599,48 @@ test("exact-ref runner performs a synthetic governed push and an idempotent retr
     assert.equal(git(fx.remote, ["show-ref", "refs/heads/careeros/synthetic-exact"]).split(" ")[0], fx.source);
     assert.equal(gitMaybe(fx.remote, ["show-ref", "--tags"]), "");
 
-    fx.makeManifest({ destinationPrecondition: "EXACT_SHA", expectedDestinationSha: fx.source });
     const retry = invoke(fx);
     assert.equal(retry.status, 0, `${retry.stdout}\n${retry.stderr}`);
     assert.equal(retry.stdout.trim(), "PUSH_CONFIRMED");
   } finally { rmSync(fx.root, { recursive: true, force: true }); }
+});
+
+test("confirmation-only retries reject invalid authority and content bindings", () => {
+  for (const [name, overrides, expected] of [
+    ["authority", { canonicalRemoteIdentity: "/tmp/not-the-authorized-remote.git" }, /PUSH_BLOCKED_SYNTHETIC_BOUNDARY|PUSH_BLOCKED_REMOTE_IDENTITY/],
+    ["content", { approvedFiles: [{ path: "approved.txt", mode: "100644", sha256: "0".repeat(64) }] }, /PUSH_BLOCKED_FILE_BINDING/],
+  ]) {
+    const fx = fixture();
+    try {
+      fx.makeManifest();
+      const first = invoke(fx);
+      assert.equal(first.status, 0, `${name}: ${first.stdout}${first.stderr}`);
+      fx.makeManifest(overrides);
+      const retry = invoke(fx);
+      assert.notEqual(retry.status, 0, name);
+      assert.match(`${retry.stdout}${retry.stderr}`, expected, name);
+      assert.doesNotMatch(retry.stdout, /PUSH_CONFIRMED/, name);
+      assert.equal(git(fx.remote, ["show-ref", "--hash", "refs/heads/careeros/synthetic-exact"]), fx.source);
+    } finally { rmSync(fx.root, { recursive: true, force: true }); }
+  }
+});
+
+test("confirmation-only retry never reports success when remote lookup is unavailable", async () => {
+  const fx = fixture();
+  try {
+    fx.makeManifest();
+    const first = invoke(fx);
+    assert.equal(first.status, 0, `${first.stdout}${first.stderr}`);
+    const retry = await controlled(fx, ["wait:after-validation", "unavailable:after-validation"], "after-validation", async () => {});
+    assert.notEqual(retry.code, 0);
+    assert.match(retry.stdout, /PUSH_RESULT_UNKNOWN/);
+    assert.doesNotMatch(retry.stdout, /PUSH_CONFIRMED/);
+    renameSync(`${fx.remote}.unavailable`, fx.remote);
+    assert.equal(git(fx.remote, ["show-ref", "--hash", "refs/heads/careeros/synthetic-exact"]), fx.source);
+  } finally {
+    if (existsSync(`${fx.remote}.unavailable`) && !existsSync(fx.remote)) renameSync(`${fx.remote}.unavailable`, fx.remote);
+    rmSync(fx.root, { recursive: true, force: true });
+  }
 });
 
 test("exact-ref runner rejects a configured push endpoint different from the authorized endpoint", () => {
@@ -1183,7 +1235,6 @@ test("confirmation-only retries revalidate remote state before success", async (
       fx.makeManifest();
       const first = invoke(fx);
       assert.equal(first.status, 0, `${name}: ${first.stdout}${first.stderr}`);
-      fx.makeManifest({ destinationPrecondition: "EXACT_SHA", expectedDestinationSha: fx.source });
       const retry = await controlled(fx, ["wait:before-push"], "before-push", async () => mutate(fx));
       assert.notEqual(retry.code, 0, name);
       assert.match(retry.stdout, /PUSH_RESULT_UNKNOWN/, name);

@@ -752,7 +752,11 @@ chmod 400 "$NETWORK_REPO/config"
 [ "$($GIT_BIN -C "$NETWORK_REPO" cat-file -t "$SOURCE")" = commit ] && [ "$($GIT_BIN -C "$NETWORK_REPO" show -s --format=%T "$SOURCE")" = "$TREE" ] && [ "$($GIT_BIN -C "$NETWORK_REPO" show -s --format=%P "$SOURCE")" = "$PARENT" ] || { printf '%s\n' PUSH_BLOCKED_SOURCE_REVALIDATION; exit 1; }
 validate_commit_contents "$NETWORK_REPO"
 snapshot() { "$GIT_BIN" -C "$NETWORK_REPO" ls-remote --heads --tags "$REMOTE_ID" 2>/dev/null | LC_ALL=C sort > "$1"; }
-remote_ref() { "$GIT_BIN" -C "$NETWORK_REPO" ls-remote --refs "$REMOTE_ID" "$1" 2>/dev/null | awk 'NF {print $1; exit}' || true; }
+remote_ref() {
+  local ref="$1" output="$RUNNER_TMP/remote-ref"
+  "$GIT_BIN" -C "$NETWORK_REPO" ls-remote --refs "$REMOTE_ID" "$ref" > "$output" 2>/dev/null || return 1
+  awk 'NF {print $1; exit}' "$output"
+}
 BASE_REF="refs/heads/careeros/private-beta"
 EXPECTED_BASE_SHA=""
 if [ "$SCANNER_REPAIR_DESTINATION" = 1 ] || [ "$SECURITY_RELEASE_DESTINATION" = 1 ]; then BASE_REF="refs/heads/careeros/recovery-17b07030-20261026"; fi
@@ -761,8 +765,8 @@ if [ "$DB_CART_DESTINATION" = 1 ]; then BASE_REF="refs/heads/main"; EXPECTED_BAS
 if [ "$DB_STAFFORDNEXT_DESTINATION" = 1 ]; then BASE_REF="refs/heads/careos/staffordnext-security-release-20261027"; EXPECTED_BASE_SHA="6e7323f3f19dcd0788f320c9d53def50c6dfef9d"; fi
 if [ "$DB_STAFFORDOS_CORE_DESTINATION" = 1 ]; then BASE_REF="refs/heads/main"; EXPECTED_BASE_SHA="b21c91bf0214d02d4b6c257560c5d1e3b2fd19bc"; fi
 if [ -n "$DB_TLS_TEST_PRODUCTION_BASE" ]; then EXPECTED_BASE_SHA="$DB_TLS_TEST_PRODUCTION_BASE"; fi
-BEFORE="$RUNNER_TMP/before"; AFTER="$RUNNER_TMP/after"; if ! snapshot "$BEFORE"; then printf '%s\n' PUSH_BLOCKED_REMOTE_STATE; exit 1; fi
-BASE_BEFORE="$(remote_ref "$BASE_REF")"
+BEFORE="$RUNNER_TMP/before"; AFTER="$RUNNER_TMP/after"; if ! snapshot "$BEFORE"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
+if ! BASE_BEFORE="$(remote_ref "$BASE_REF")"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
 if [ "$PR133_LEGACY_DESTINATION" = 1 ]; then
   [ -n "$BASE_BEFORE" ] || { printf '%s\n' PUSH_BLOCKED_BASE; exit 1; }
 elif [ -n "$EXPECTED_BASE_SHA" ]; then
@@ -776,8 +780,11 @@ elif [ "$STAFFORDNEXT_NODE24_DESTINATION" = 1 ]; then
 else
   [ "$BASE_BEFORE" = "$PARENT" ] || { printf '%s\n' PUSH_BLOCKED_BASE; exit 1; }
 fi
-DEST_BEFORE="$(remote_ref "$DEST")"
-if [ "$STATE" = ABSENT ]; then
+if ! DEST_BEFORE="$(remote_ref "$DEST")"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
+CONFIRMATION_ONLY=0
+if [ "$DEST_BEFORE" = "$SOURCE" ]; then
+  CONFIRMATION_ONLY=1
+elif [ "$STATE" = ABSENT ]; then
   [ -z "$DEST_BEFORE" ] || { printf '%s\n' PUSH_BLOCKED_DESTINATION; exit 1; }
 else
   [ "$DEST_BEFORE" = "$EXPECTED_DEST" ] || { printf '%s\n' PUSH_BLOCKED_DESTINATION; exit 1; }
@@ -787,13 +794,14 @@ else
     "$GIT_BIN" -C "$NETWORK_REPO" merge-base --is-ancestor "$EXPECTED_DEST" "$SOURCE" || { printf '%s\n' PUSH_BLOCKED_FAST_FORWARD; exit 1; }
   fi
 fi
-DEST_RECHECK="$(remote_ref "$DEST")"; [ "$DEST_RECHECK" = "$DEST_BEFORE" ] || { printf '%s\n' PUSH_BLOCKED_DESTINATION_RACE; exit 1; }
+if ! DEST_RECHECK="$(remote_ref "$DEST")"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
+[ "$DEST_RECHECK" = "$DEST_BEFORE" ] || { printf '%s\n' PUSH_BLOCKED_DESTINATION_RACE; exit 1; }
 test_gate before-push
 
 PUSH_CODE=0
 : > "$RUNNER_TMP/push.out"
 : > "$RUNNER_TMP/push.err"
-if ! { [ "$STATE" = "EXACT_SHA" ] && [ "$DEST_BEFORE" = "$SOURCE" ]; }; then
+if [ "$CONFIRMATION_ONLY" = 0 ]; then
   if [ "$STATE" = ABSENT ]; then
     LEASE_ARG="--force-with-lease=$DEST:"
   else
@@ -813,7 +821,7 @@ if [ "$TEST_MODE" = 1 ] && grep -Fxq 'inject-push-result' "$TEST_CONTROL"; then
   PUSH_CODE=1
 fi
 if [ "$TEST_LOCAL_FAILURE" = 1 ]; then PUSH_CODE=75; fi
-BASE_AFTER="$(remote_ref "$BASE_REF")"; DEST_AFTER="$(remote_ref "$DEST")"; if ! snapshot "$AFTER"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
+if ! BASE_AFTER="$(remote_ref "$BASE_REF")" || ! DEST_AFTER="$(remote_ref "$DEST")" || ! snapshot "$AFTER"; then printf '%s\n' PUSH_RESULT_UNKNOWN; exit 1; fi
 awk -v ref="$DEST" '$2 != ref' "$BEFORE" > "$RUNNER_TMP/before-other"
 awk -v ref="$DEST" '$2 != ref' "$AFTER" > "$RUNNER_TMP/after-other"
 if [ "$DEST_AFTER" = "$SOURCE" ] && [ "$BASE_AFTER" = "$BASE_BEFORE" ] && cmp -s "$RUNNER_TMP/before-other" "$RUNNER_TMP/after-other"; then printf '%s\n' PUSH_CONFIRMED; exit 0; fi
