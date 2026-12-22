@@ -5,7 +5,9 @@ import {
 } from "./staffordosOperatorSessionRepository";
 
 export const STAFFORDOS_OPERATOR_SESSION_COOKIE = "staffordos_operator_session";
+export const STAFFORDOS_OPERATOR_BROWSER_BINDING_COOKIE = "staffordos_operator_browser_binding";
 export const STAFFORDOS_OPERATOR_SESSION_TTL_SECONDS = 300;
+export const STAFFORDOS_OPERATOR_BROWSER_BINDING_TTL_SECONDS = 930;
 export const STAFFORDOS_OPERATOR_SESSION_MAX_TTL_SECONDS = 8 * 60 * 60;
 export const CAREEROS_BETA_OPERATIONS_READ_PERMISSION = "careeros.beta.operations.read";
 export const CAREEROS_BETA_OPERATIONS_ROLE = "careeros_beta_operations_viewer";
@@ -17,6 +19,7 @@ export type StaffordOsOperatorAuthConfig = {
   audience: string;
   allowedSubjects: string[];
   issuerBaseUrl: string;
+  handoffSharedSecret: string;
   publicKeyUrl: string;
   publicKeyPem?: string;
   sessionSecret: string;
@@ -155,6 +158,7 @@ export function operatorAuthConfigFromEnv(env: Record<string, string | undefined
     audience: text(env.STAFFORDOS_OPERATOR_JWT_AUDIENCE),
     allowedSubjects: csv(env.STAFFORDOS_OPERATOR_ALLOWED_SUBJECTS),
     issuerBaseUrl,
+    handoffSharedSecret: text(env.STAFFORDOS_OPERATOR_HANDOFF_SHARED_SECRET),
     publicKeyUrl: publicKeyUrlFromEnv(env),
     publicKeyPem: text(env.STAFFORDOS_OPERATOR_JWT_PUBLIC_KEY_PEM) || undefined,
     sessionSecret: text(env.STAFFORDOS_OPERATOR_FRONTEND_SESSION_SECRET),
@@ -167,6 +171,7 @@ export function validateOperatorAuthConfig(config: StaffordOsOperatorAuthConfig)
   validateOperatorSessionConfig(config);
   const missing = [
     ["issuerBaseUrl", config.issuerBaseUrl],
+    ["handoffSharedSecret", isCanonicalStaffordOsOperatorHandoffSecret(config.handoffSharedSecret) ? "present" : ""],
   ]
     .filter(([, value]) => !text(value))
     .map(([key]) => key);
@@ -174,6 +179,59 @@ export function validateOperatorAuthConfig(config: StaffordOsOperatorAuthConfig)
   if (!config.publicKeyPem && !config.publicKeyUrl) missing.push("publicKeyUrl");
   if (missing.length) throw new Error(`STAFFORDOS_OPERATOR_AUTH_CONFIG_MISSING:${missing.join(",")}`);
   return config;
+}
+
+export function isCanonicalStaffordOsOperatorHandoffSecret(value: unknown) {
+  if (typeof value !== "string" || value.length !== 43 || value.trim() !== value || !/^[A-Za-z0-9_-]+$/.test(value)) return false;
+  try {
+    const decoded = Buffer.from(value, "base64url");
+    return decoded.length === 32 && base64Url(decoded) === value;
+  } catch {
+    return false;
+  }
+}
+
+export function isCanonicalStaffordOsOperatorBrowserBindingValue(value: unknown) {
+  return isCanonicalStaffordOsOperatorHandoffSecret(value);
+}
+
+export function createStaffordOsOperatorBrowserBinding() {
+  const verifier = base64Url(crypto.randomBytes(32));
+  const challenge = base64Url(crypto.createHash("sha256").update(verifier, "ascii").digest());
+  return { verifier, challenge };
+}
+
+export function browserBindingCookieOptions(
+  config: StaffordOsOperatorAuthConfig,
+  maxAge = STAFFORDOS_OPERATOR_BROWSER_BINDING_TTL_SECONDS,
+) {
+  return sessionCookieOptions(config, maxAge);
+}
+
+function readCookie(header: string | null | undefined, name: string) {
+  for (const part of String(header || "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key !== name) continue;
+    try { return decodeURIComponent(value.join("=")); } catch { return ""; }
+  }
+  return "";
+}
+
+export function readStaffordOsOperatorBrowserBindingCookie(header: string | null | undefined) {
+  const value = readCookie(header, STAFFORDOS_OPERATOR_BROWSER_BINDING_COOKIE);
+  return isCanonicalStaffordOsOperatorBrowserBindingValue(value) ? value : "";
+}
+
+export function validateStaffordOsOperatorReturnPath(value: string | null | undefined) {
+  if (typeof value !== "string" || !value || value.length > 2048 || value !== value.trim() || /\s/.test(value) || value.includes("#") || /[\u0000-\u001f\u007f]/.test(value)) return null;
+  try {
+    const parsed = new URL(value, "http://staffordos.local");
+    if (parsed.origin !== "http://staffordos.local" || !(parsed.pathname === "/operator" || parsed.pathname.startsWith("/operator/"))) return null;
+    if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return null;
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
 }
 
 export function validateOperatorSessionConfig(config: StaffordOsOperatorAuthConfig) {
@@ -361,20 +419,32 @@ export function operatorAuthorizationFailureBody(result: OperatorAuthorizationRe
 export async function redeemStaffordOsIssuerHandoffCode(
   code: string,
   config: StaffordOsOperatorAuthConfig,
+  browserVerifier: string,
   fetchImpl: typeof fetch = fetch,
 ) {
   validateOperatorAuthConfig(config);
+  if (!isCanonicalStaffordOsOperatorBrowserBindingValue(browserVerifier)) {
+    throw new Error("STAFFORDOS_OPERATOR_BROWSER_BINDING_INVALID");
+  }
   const url = new URL("/auth/staffordos/handoff", config.issuerBaseUrl);
   url.searchParams.set("code", code);
   const response = await fetchImpl(url.toString(), {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers: {
+      Accept: "application/json",
+      "X-StaffordOS-Handoff-Secret": config.handoffSharedSecret,
+      "X-StaffordOS-Browser-Verifier": browserVerifier,
+    },
     cache: "no-store",
+    redirect: "error",
   });
   const body = await response.json().catch(() => ({}));
   const assertion = text((body as Record<string, unknown>).assertion);
   if (!response.ok || !assertion) throw new Error("STAFFORDOS_OPERATOR_HANDOFF_REDEEM_FAILED");
-  return assertion;
+  return {
+    assertion,
+    returnTo: text((body as Record<string, unknown>).return_to),
+  };
 }
 
 export function careerOsBetaOperationsProtectedProof(session: StaffordOsOperatorSession) {

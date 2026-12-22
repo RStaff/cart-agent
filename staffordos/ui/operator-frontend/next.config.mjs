@@ -6,6 +6,7 @@ const staffordosRoot = path.resolve(currentDir, "../..");
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.STAFFORDOS_BLUEPRINT_PRODUCTION_OPERATOR_ENABLED === "1" ? ".next-blueprint-production" : ".next",
   reactStrictMode: true,
   logging: {
     incomingRequests: {

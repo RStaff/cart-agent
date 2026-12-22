@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 type ShellStatus = {
   architectureVersion: string;
   validationStatus: string;
+  validationDetails: string[];
   campaignRegistryStatus: string;
   campaignAttributionStatus: string;
   systemHealthStatus: string;
@@ -23,6 +24,7 @@ type NavItem = {
 type OperatorShellProps = {
   children: ReactNode;
   status: ShellStatus;
+  environmentLabel?: string;
 };
 
 const SIDEBAR_ITEMS: NavItem[] = [
@@ -94,7 +96,7 @@ function statusClass(value: string) {
   return "statusPill";
 }
 
-export function OperatorShell({ children, status }: OperatorShellProps) {
+export function OperatorShell({ children, status, environmentLabel }: OperatorShellProps) {
   const pathname = usePathname();
   const breadcrumbs = breadcrumbFromPath(pathname);
 
@@ -145,6 +147,7 @@ export function OperatorShell({ children, status }: OperatorShellProps) {
       <div className="operatorShellMain">
         <header className="operatorShellHeader">
           <div className="operatorShellHeaderPrimary">
+            {environmentLabel ? <div className="operatorProductionEnvironment" role="status"><span>Environment</span><strong>{environmentLabel}</strong></div> : null}
             <div>
               <p className="operatorShellHeaderLabel">Current workspace</p>
               <strong>StaffordOS Operator Workspace</strong>
@@ -163,9 +166,12 @@ export function OperatorShell({ children, status }: OperatorShellProps) {
                 aria-label="Search operator state"
               />
             </label>
-            <div>
+            <div className="operatorValidationStatus">
               <p className="operatorShellHeaderLabel">Validation status</p>
-              <span className={`statusPill ${statusClass(status.validationStatus)}`}>{status.validationStatus}</span>
+              <details>
+                <summary><span className={`statusPill ${statusClass(status.validationStatus)}`}>{status.validationStatus}</span></summary>
+                <ul>{status.validationDetails.map((detail) => <li key={detail}>{detail}</li>)}</ul>
+              </details>
             </div>
             <div>
               <p className="operatorShellHeaderLabel">Notifications</p>
