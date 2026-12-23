@@ -9,7 +9,11 @@ if (hostname !== "127.0.0.1" || process.env.NODE_ENV !== "development") {
 }
 
 const port = Number(process.env.PORT || 3210);
-const app = next({ dev: true, hostname, port, turbopack: true });
+const bundler = process.env.STAFFORDOS_LOCAL_OPERATOR_BUNDLER || "turbopack";
+if (!new Set(["turbopack", "webpack"]).has(bundler)) {
+  throw new Error("STAFFORDOS_LOCAL_OPERATOR_BUNDLER_INVALID");
+}
+const app = next({ dev: true, hostname, port, turbopack: bundler === "turbopack" });
 await app.prepare();
 const handle = app.getRequestHandler();
 const server = http.createServer((request, response) => {

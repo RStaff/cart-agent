@@ -10,14 +10,23 @@ issuer_env="$approved_root/staffordos/operator-issuer/.env.local"
 render_cli_config="${RENDER_CLI_CONFIG:-$HOME/.render/cli.yaml}"
 node_bin="/Users/rossstafford/.nvm/versions/node/v22.17.0/bin/node"
 next_bin="$approved_root/staffordos/ui/operator-frontend/node_modules/next/dist/bin/next"
+dependency_node_modules="$approved_root/staffordos/ui/operator-frontend/node_modules"
+runtime_node_modules="$repo_root/staffordos/ui/operator-frontend/node_modules"
 session_database="postgresql://rossstafford@127.0.0.1:5432/shopifixer_s00702p_20260730_local"
 issuer_log="/private/tmp/staffordos-blueprint-production-issuer.log"
 auth_log="/private/tmp/staffordos-blueprint-production-auth.log"
 blueprint_log="/private/tmp/staffordos-blueprint-production-frontend.log"
 
-for required in "$frontend_env" "$issuer_env" "$render_cli_config" "$node_bin" "$next_bin"; do
+for required in "$frontend_env" "$issuer_env" "$render_cli_config" "$node_bin" "$next_bin" "$dependency_node_modules/pg/package.json"; do
   [[ -r "$required" ]] || { print -u2 "BLUEPRINT_PRODUCTION_APPROVED_CONFIGURATION_UNAVAILABLE"; exit 2; }
 done
+if [[ "$runtime_node_modules" != "$dependency_node_modules" && ! -e "$runtime_node_modules" && ! -L "$runtime_node_modules" ]]; then
+  ln -s "$dependency_node_modules" "$runtime_node_modules"
+fi
+[[ -d "$runtime_node_modules/next" && -d "$runtime_node_modules/pg" ]] || {
+  print -u2 "BLUEPRINT_PRODUCTION_SHARED_DEPENDENCIES_UNAVAILABLE"
+  exit 2
+}
 for port in 8787 3000 3220; do
   if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
     print -u2 "BLUEPRINT_PRODUCTION_PORT_IN_USE:$port"
@@ -87,8 +96,11 @@ children+=($!)
   export STAFFORDOS_BLUEPRINT_PRODUCTION_OPERATOR_ENABLED=1
   export STAFFORDOS_LOCAL_OPERATOR_WRITES_ENABLED=true
   export STAFFORDOS_LOCAL_OPERATOR_BIND_HOST=127.0.0.1
+  export STAFFORDOS_LOCAL_OPERATOR_BUNDLER=webpack
+  export NODE_ENV=development
+  export PORT=3220
   cd "$repo_root/staffordos/ui/operator-frontend"
-  exec "$node_bin" "$next_bin" dev --webpack --hostname 127.0.0.1 --port 3220
+  exec "$node_bin" server.mjs
 ) >"$blueprint_log" 2>&1 &
 children+=($!)
 unset internal_api_key
