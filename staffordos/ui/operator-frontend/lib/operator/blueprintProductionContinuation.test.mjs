@@ -47,6 +47,6 @@ test("production login, environment label, and launcher remain Blueprint-only", 
   assert.match(launcher, /exec "\$node_bin" server\.mjs/);
   assert.match(launcher, /BLUEPRINT_PRODUCTION_SHARED_DEPENDENCIES_UNAVAILABLE/);
   assert.match(server, /runWithLocalTransportProof/);
-  assert.match(server, /bundler === "turbopack"/);
+  assert.match(server, /bundler === "webpack" \? \{ webpack: true \}/);
   assert.doesNotMatch(launcher, /MY_JOB|my-job|professional_my_job/);
 });

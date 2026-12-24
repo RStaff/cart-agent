@@ -13,7 +13,8 @@ const bundler = process.env.STAFFORDOS_LOCAL_OPERATOR_BUNDLER || "turbopack";
 if (!new Set(["turbopack", "webpack"]).has(bundler)) {
   throw new Error("STAFFORDOS_LOCAL_OPERATOR_BUNDLER_INVALID");
 }
-const app = next({ dev: true, hostname, port, turbopack: bundler === "turbopack" });
+const bundlerOptions = bundler === "webpack" ? { webpack: true } : { turbopack: true };
+const app = next({ dev: true, hostname, port, ...bundlerOptions });
 await app.prepare();
 const handle = app.getRequestHandler();
 const server = http.createServer((request, response) => {
