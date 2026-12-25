@@ -16,7 +16,7 @@ test("package renderer escapes untrusted content and emits self-contained print 
   assert.doesNotMatch(html, /https?:\/\//);
   assert.match(html, /@media print/);
   assert.match(html, /Measurement status/);
-  assert.match(html, /<dt>finding<\/dt>/);
+  assert.match(html, /<dt>Finding<\/dt>/);
   assert.match(html, /evidence:\/\/synthetic/);
   assert.doesNotMatch(html, /internal:\/\/(?:prerequisite|quality-review)/);
   assert.equal((html.match(/<section class="deliverable">/g) || []).length, 6);
