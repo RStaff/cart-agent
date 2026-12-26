@@ -129,7 +129,11 @@ function evaluateMission002ShopifixerReadiness(options = {}) {
 
   const paymentAuthorityReconciled = Boolean(
     authorityRegistry?.current_blocker === null &&
-    authorityRegistry?.next_required_phase === "S2H_CONTROLLED_REAL_PAYMENT_VALIDATION" &&
+    binding?.product === "ShopiFixer" &&
+    authorityRegistry?.product_payment_phases?.ShopiFixer === "S2H_CONTROLLED_REAL_PAYMENT_VALIDATION" &&
+    binding?.payment_authority?.next_payment_phase === authorityRegistry.product_payment_phases.ShopiFixer &&
+    binding?.payment_authority?.real_payment_validation_requires_separate_authority === true &&
+    authorityRegistry?.separate_authority_required?.includes("controlled_real_payment_validation") === true &&
     Array.isArray(authorityRegistry?.blocked_actions) &&
     !authorityRegistry.blocked_actions.includes("real_payment_validation") &&
     stripeWebhookAuthority?.status === "active_verified_source_authority" &&
@@ -240,7 +244,7 @@ function evaluateMission002ShopifixerReadiness(options = {}) {
     runtime_mutation_permitted: false,
     application_code_change_permitted_by_this_binding: false,
     current_canonical_score: 38,
-    next_payment_phase: "S2H_CONTROLLED_REAL_PAYMENT_VALIDATION",
+    next_payment_phase: authorityRegistry?.product_payment_phases?.ShopiFixer ?? null,
     payment_phase_requires_separate_authority: true,
     canonical_continuity_route: "/fix-status",
     canonical_continuity_route_implementation: fixStatusRoutePath,

@@ -64,7 +64,11 @@
     "shopify_mutation_for_paid_packet",
     "proof_package_creation_for_paid_packet"
   ],
-  "next_required_phase": "S2H_CONTROLLED_REAL_PAYMENT_VALIDATION",
+  "next_required_phase": "BLUEPRINT_FIRST_PAID_FULFILLMENT",
+  "portfolio_roadmap": "staffordos/authority/CANONICAL_STAFFORDOS_ROADMAP_V4_0.md",
+  "product_payment_phases": {
+    "ShopiFixer": "S2H_CONTROLLED_REAL_PAYMENT_VALIDATION"
+  },
   "separate_authority_required": [
     "controlled_real_payment_validation",
     "paid_packet_lifecycle_execution",
