@@ -3,11 +3,13 @@
 # =========================
 node_modules/
 **/node_modules/
+**/node_modules
 
 # =========================
 # BUILD / RUNTIME OUTPUT
 # =========================
 .next/
+.next-blueprint-production/
 dist/
 build/
 coverage/

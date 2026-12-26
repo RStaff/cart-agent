@@ -14,6 +14,8 @@ function startServer() {
       PORT: String(port),
       STAFFORDOS_LOCAL_OPERATOR_BIND_HOST: "127.0.0.1",
       STAFFORDOS_LOCAL_OPERATOR_WRITES_ENABLED: "true",
+      STAFFORDOS_LOCAL_OPERATOR_BUNDLER: "webpack",
+      STAFFORDOS_BLUEPRINT_PRODUCTION_OPERATOR_ENABLED: "1",
       STAFFORDOS_OPERATOR_JWT_ISSUER: "https://issuer.test",
       STAFFORDOS_OPERATOR_JWT_AUDIENCE: "audience.test",
       STAFFORDOS_OPERATOR_ALLOWED_SUBJECTS: "subject.test",
@@ -32,6 +34,7 @@ function startServer() {
         resolve();
       }
     });
+    child.stderr.on("data", (chunk) => { output += chunk.toString(); });
     child.on("error", reject);
     child.on("exit", (code) => {
       if (code !== null && !output.includes(`http://127.0.0.1:${port}`)) reject(new Error(`custom server exited ${code}: ${output}`));

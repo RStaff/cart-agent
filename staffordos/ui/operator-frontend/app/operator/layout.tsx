@@ -75,7 +75,10 @@ export default function OperatorLayout({ children }: { children: ReactNode }) {
       ? `qa: ${statusValue(qaReport?.verdict, "Not Yet Implemented")}`
       : `Missing: ${VALIDATION_PATHS.qa}`,
   ];
-  const validationStatus = validationStatusParts.join(" / ");
+  const missingValidationReports = validationStatusParts.filter((item) => item.startsWith("Missing:")).length;
+  const validationStatus = missingValidationReports
+    ? `${missingValidationReports} validation report${missingValidationReports === 1 ? "" : "s"} missing`
+    : "Validation reports available";
   const systemHealthStatus = Array.isArray(executionLog.executionEvents) && executionLog.executionEvents.length
     ? `Live · ${executionLog.executionEvents.length} events`
     : "Not Yet Implemented";
@@ -85,10 +88,12 @@ export default function OperatorLayout({ children }: { children: ReactNode }) {
       status={{
         architectureVersion: "Version 1",
         validationStatus,
+        validationDetails: validationStatusParts,
         campaignRegistryStatus,
         campaignAttributionStatus,
         systemHealthStatus,
       }}
+      environmentLabel={process.env.STAFFORDOS_BLUEPRINT_PRODUCTION_OPERATOR_ENABLED === "1" ? "PRODUCTION BLUEPRINT DATA" : undefined}
     >
       {children}
     </OperatorShell>

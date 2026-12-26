@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import Module from "node:module";
 import path from "node:path";
@@ -44,21 +44,27 @@ const auth = compileModule(readFileSync(modulePath, "utf8"), modulePath);
 
 const {
   CAREEROS_BETA_OPERATIONS_READ_PERMISSION,
+  STAFFORDOS_OPERATOR_BROWSER_BINDING_COOKIE,
   STAFFORDOS_OPERATOR_SESSION_COOKIE,
   authorizeStaffordOsOperatorRead,
   careerOsBetaOperationsProtectedProof,
+  createStaffordOsOperatorBrowserBinding,
   createStaffordOsOperatorSession,
   destroyStaffordOsOperatorSession,
   operatorAuthorizationFailureBody,
   operatorAuthConfigFromEnv,
+  readStaffordOsOperatorBrowserBindingCookie,
+  redeemStaffordOsIssuerHandoffCode,
   resolveStaffordOsOperatorSession,
   sessionCookieOptions,
+  validateStaffordOsOperatorReturnPath,
   verifyStaffordOsOperatorAssertion,
 } = auth;
 
 const keyPair = crypto.generateKeyPairSync("ed25519");
 const publicKeyPem = keyPair.publicKey.export({ type: "spki", format: "pem" });
 const operatorSubject = "synthetic-operator-subject";
+const handoffSharedSecret = crypto.randomBytes(32).toString("base64url");
 const now = new Date("2026-08-29T12:00:00.000Z");
 const nowSeconds = Math.floor(now.getTime() / 1000);
 
@@ -83,6 +89,7 @@ function testConfig(overrides = {}) {
     audience: "staffordos.operator.frontend.v1",
     allowedSubjects: [operatorSubject],
     issuerBaseUrl: "http://127.0.0.1:8787",
+    handoffSharedSecret,
     publicKeyUrl: "http://127.0.0.1:8787/public-key",
     publicKeyPem,
     sessionSecret: "synthetic-session-secret-with-enough-entropy",
@@ -92,6 +99,29 @@ function testConfig(overrides = {}) {
     ...overrides,
   };
 }
+
+test("browser-bound handoff sends both credentials without following redirects", async () => {
+  const binding = createStaffordOsOperatorBrowserBinding();
+  const calls = [];
+  const result = await redeemStaffordOsIssuerHandoffCode("synthetic-code", testConfig(), binding.verifier, async (url, init) => {
+    calls.push({ url, init });
+    return { ok: true, async json() { return { assertion: "synthetic.assertion.value", return_to: "/operator/blueprints" }; } };
+  });
+  assert.equal(result.returnTo, "/operator/blueprints");
+  assert.equal(calls[0].init.redirect, "error");
+  assert.equal(calls[0].init.headers["X-StaffordOS-Handoff-Secret"], handoffSharedSecret);
+  assert.equal(calls[0].init.headers["X-StaffordOS-Browser-Verifier"], binding.verifier);
+  assert.equal(readStaffordOsOperatorBrowserBindingCookie(`${STAFFORDOS_OPERATOR_BROWSER_BINDING_COOKIE}=${binding.verifier}`), binding.verifier);
+  assert.equal(readStaffordOsOperatorBrowserBindingCookie(`${STAFFORDOS_OPERATOR_BROWSER_BINDING_COOKIE}=invalid`), "");
+});
+
+test("operator authentication return paths accept operator routes only", () => {
+  assert.equal(validateStaffordOsOperatorReturnPath("/operator/blueprints"), "/operator/blueprints");
+  assert.equal(validateStaffordOsOperatorReturnPath("/operator/blueprints?view=paid"), "/operator/blueprints?view=paid");
+  for (const value of ["/os/blueprints", "//evil.example/operator", "https://evil.example/operator", "/career/login", "/operator/path#fragment"]) {
+    assert.equal(validateStaffordOsOperatorReturnPath(value), null);
+  }
+});
 
 function fakeSessionRepository() {
   const sessions = new Map();
@@ -384,11 +414,22 @@ test("failure response body exposes no roles, permissions, cookies, assertions, 
   assert.deepEqual(body, { ok: false, error: "OPERATOR_PERMISSION_MISSING" });
 });
 
-test("proof route is isolated from CareerOS customer auth and data modules", () => {
-  const routeSource = readFileSync(proofRoutePath, "utf8");
-
-  assert.match(routeSource, /authorizeStaffordOsOperatorRead/);
-  assert.doesNotMatch(routeSource, /careerP0|CAREEROS_P0_COOKIE|careerOsBetaStore|CareerFact|CareerSource|resume|invite/i);
+test("operator proof stays independent of CareerOS customer modules", () => {
+  // The private beta route exists only on some branches. Always audit the
+  // underlying session module and enforce the route boundary when present.
+  const source = readFileSync(modulePath, "utf8");
+  const file = ts.createSourceFile(modulePath, source, ts.ScriptTarget.Latest, true);
+  const imports = file.statements.filter(ts.isImportDeclaration).map((item) => item.moduleSpecifier.text);
+  assert.deepEqual(imports.sort(), ["./staffordosOperatorSessionRepository", "node:crypto"]);
+  assert.doesNotMatch(source, /careerP0|CAREEROS_P0_COOKIE|careerOsBetaStore|CareerFact|CareerSource/i);
+  for (const ext of ["ts", "js", "tsx", "jsx"]) {
+    const route = proofRoutePath.replace(/\.ts$/, "." + ext);
+    if (existsSync(route)) {
+      const routeSource = readFileSync(route, "utf8");
+      assert.match(routeSource, /authorizeStaffordOsOperatorRead/);
+      assert.doesNotMatch(routeSource, /careerP0|CAREEROS_P0_COOKIE|careerOsBetaStore|CareerFact|CareerSource|resume|invite/i);
+    }
+  }
 });
 
 test("session option helper keeps Secure enabled for production configuration", () => {

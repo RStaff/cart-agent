@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import {
+  browserBindingCookieOptions,
+  STAFFORDOS_OPERATOR_BROWSER_BINDING_COOKIE,
   STAFFORDOS_OPERATOR_SESSION_COOKIE,
   createStaffordOsOperatorSession,
   fetchStaffordOsOperatorPublicKey,
   operatorAuthConfigFromEnv,
+  readStaffordOsOperatorBrowserBindingCookie,
   redeemStaffordOsIssuerHandoffCode,
+  validateStaffordOsOperatorReturnPath,
   verifyStaffordOsOperatorAssertion,
 } from "../../../../../lib/operator/staffordosOperatorSession";
 import { canonicalOperatorFrontendOrigin, canonicalOperatorReturnLocation } from "../../../../../lib/operator/operatorFrontendOrigin.mjs";
@@ -19,24 +23,18 @@ export async function GET(request: Request) {
     if (!code) return NextResponse.json({ ok: false, error: "OPERATOR_HANDOFF_CODE_MISSING" }, { status: 400 });
 
     const config = operatorAuthConfigFromEnv(process.env);
-    const assertion = await redeemStaffordOsIssuerHandoffCode(code, config);
+    const browserVerifier = readStaffordOsOperatorBrowserBindingCookie(request.headers.get("cookie"));
+    if (!browserVerifier) return NextResponse.json({ ok: false, error: "OPERATOR_BROWSER_BINDING_MISSING" }, { status: 401 });
+    const handoff = await redeemStaffordOsIssuerHandoffCode(code, config, browserVerifier);
     const publicKeyPem = await fetchStaffordOsOperatorPublicKey(config);
-    const verified = verifyStaffordOsOperatorAssertion(assertion, publicKeyPem, config);
-    const { session, cookieValue, cookieOptions } = await createStaffordOsOperatorSession(verified, config);
-    const response = NextResponse.json({
-      ok: true,
-      operatorSession: true,
-      authority: "staffordos.operator.frontend.v1",
-      expiresAt: session.expiresAt,
-    });
-    response.cookies.set(STAFFORDOS_OPERATOR_SESSION_COOKIE, cookieValue, cookieOptions);
-    const returnTo = url.searchParams.get("returnTo");
+    const verified = verifyStaffordOsOperatorAssertion(handoff.assertion, publicKeyPem, config);
+    const { cookieValue, cookieOptions } = await createStaffordOsOperatorSession(verified, config);
+    const returnTo = validateStaffordOsOperatorReturnPath(handoff.returnTo) || "/operator/cockpit";
     const target = canonicalOperatorReturnLocation(returnTo, canonicalOrigin);
-    if (target) {
-      const redirect = NextResponse.redirect(target);
-      redirect.cookies.set(STAFFORDOS_OPERATOR_SESSION_COOKIE, cookieValue, cookieOptions);
-      return redirect;
-    }
+    if (!target) throw new Error("OPERATOR_RETURN_PATH_INVALID");
+    const response = NextResponse.redirect(target);
+    response.cookies.set(STAFFORDOS_OPERATOR_SESSION_COOKIE, cookieValue, cookieOptions);
+    response.cookies.set(STAFFORDOS_OPERATOR_BROWSER_BINDING_COOKIE, "", browserBindingCookieOptions(config, 0));
     return response;
   } catch {
     return NextResponse.json({ ok: false, error: "OPERATOR_ASSERTION_UNTRUSTED" }, { status: 401 });
