@@ -2,6 +2,8 @@
 
 # Abando
 
+For StaffordOS priorities, start with the [planning guide](staffordos/README.md) and [Roadmap V4.0](staffordos/authority/CANONICAL_STAFFORDOS_ROADMAP_V4_0.md).
+
 Abando is a Shopify revenue intelligence product that discovers stores, scores opportunities, runs audits, and turns the output into merchant-facing product surfaces.
 
 Rather than cloning this repo, you can use your preferred package manager and the Shopify CLI with [these steps](#installing-the-template).
