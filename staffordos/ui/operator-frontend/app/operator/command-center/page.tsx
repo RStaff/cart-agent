@@ -14,16 +14,17 @@ import { writeShopifixerProofPackage } from "../../../lib/operator/writeShopifix
 import { writeShopifixerCompletion } from "../../../lib/operator/writeShopifixerCompletion";
 
 type RossCommandCenterPageProps = {
-  searchParams?: {
+  searchParams?: Promise<{
     shopifixer_before_saved?: string;
     shopifixer_after_saved?: string;
     shopifixer_scoped_fix_saved?: string;
     shopifixer_proof_package_saved?: string;
     shopifixer_completion_saved?: string;
-  };
+  }>;
 };
 
-export default async function RossCommandCenterPage({ searchParams }: RossCommandCenterPageProps) {
+export default async function RossCommandCenterPage({ searchParams: pendingSearchParams }: RossCommandCenterPageProps) {
+  const searchParams = await pendingSearchParams;
   const primaryActionSnapshot = await loadPrimaryActionSnapshot();
   const preflightReport = loadPreflightReport();
   const qaReport = loadCommandCenterQaReport();

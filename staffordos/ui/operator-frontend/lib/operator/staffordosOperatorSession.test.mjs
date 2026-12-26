@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import Module from "node:module";
 import path from "node:path";
@@ -414,11 +414,22 @@ test("failure response body exposes no roles, permissions, cookies, assertions, 
   assert.deepEqual(body, { ok: false, error: "OPERATOR_PERMISSION_MISSING" });
 });
 
-test("proof route is isolated from CareerOS customer auth and data modules", () => {
-  const routeSource = readFileSync(proofRoutePath, "utf8");
-
-  assert.match(routeSource, /authorizeStaffordOsOperatorRead/);
-  assert.doesNotMatch(routeSource, /careerP0|CAREEROS_P0_COOKIE|careerOsBetaStore|CareerFact|CareerSource|resume|invite/i);
+test("operator proof stays independent of CareerOS customer modules", () => {
+  // The private beta route exists only on some branches. Always audit the
+  // underlying session module and enforce the route boundary when present.
+  const source = readFileSync(modulePath, "utf8");
+  const file = ts.createSourceFile(modulePath, source, ts.ScriptTarget.Latest, true);
+  const imports = file.statements.filter(ts.isImportDeclaration).map((item) => item.moduleSpecifier.text);
+  assert.deepEqual(imports.sort(), ["./staffordosOperatorSessionRepository", "node:crypto"]);
+  assert.doesNotMatch(source, /careerP0|CAREEROS_P0_COOKIE|careerOsBetaStore|CareerFact|CareerSource/i);
+  for (const ext of ["ts", "js", "tsx", "jsx"]) {
+    const route = proofRoutePath.replace(/\.ts$/, "." + ext);
+    if (existsSync(route)) {
+      const routeSource = readFileSync(route, "utf8");
+      assert.match(routeSource, /authorizeStaffordOsOperatorRead/);
+      assert.doesNotMatch(routeSource, /careerP0|CAREEROS_P0_COOKIE|careerOsBetaStore|CareerFact|CareerSource|resume|invite/i);
+    }
+  }
 });
 
 test("session option helper keeps Secure enabled for production configuration", () => {

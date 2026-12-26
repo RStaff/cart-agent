@@ -313,7 +313,8 @@ type ShopifixerPilotSearchParams = {
   shopifixer_completion_saved?: string;
 };
 
-export default async function ShopifixerPilotPage({ searchParams }: { searchParams?: ShopifixerPilotSearchParams }) {
+export default async function ShopifixerPilotPage({ searchParams: pendingSearchParams }: { searchParams?: Promise<ShopifixerPilotSearchParams> }) {
+  const searchParams = await pendingSearchParams;
   const repoRoot = resolveRepoRoot();
   const shopifixer = await loadShopifixerCommandCenter();
   const shopifixerRecord = shopifixer as any;
