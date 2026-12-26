@@ -1,5 +1,11 @@
 # STAFFORDOS AUTHORITY REGISTRY V1
 
+## Planning scope
+
+The [V4.0 roadmap](CANONICAL_STAFFORDOS_ROADMAP_V4_0.md) sets the portfolio priority. The registry mirrors it in `next_required_phase` as `BLUEPRINT_FIRST_PAID_FULFILLMENT`. Start with one qualified conversation. Require the readiness checks before inviting payment.
+
+Mission 002 reads only `product_payment_phases.ShopiFixer` for its payment phase. Its S2H requirement and the reconciliation history below concern ShopiFixer packets. Neither field grants authority to charge, execute or deploy.
+
 ## Checkout Authority
 
 Owner:

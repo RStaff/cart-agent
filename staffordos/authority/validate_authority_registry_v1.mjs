@@ -35,11 +35,27 @@ if (!webhook?.required?.includes("express.raw()")) {
   failures.push("webhook_missing_express_raw_requirement");
 }
 
+if (registry.next_required_phase !== "BLUEPRINT_FIRST_PAID_FULFILLMENT") {
+  failures.push("portfolio_priority_must_be_blueprint_first");
+}
+if (registry.portfolio_roadmap !== "staffordos/authority/CANONICAL_STAFFORDOS_ROADMAP_V4_0.md" ||
+    !fs.existsSync(registry.portfolio_roadmap)) {
+  failures.push("missing_canonical_portfolio_roadmap");
+}
+if (registry.product_payment_phases?.ShopiFixer !== "S2H_CONTROLLED_REAL_PAYMENT_VALIDATION") {
+  failures.push("shopifixer_requires_s2h");
+}
+if (!registry.separate_authority_required?.includes("controlled_real_payment_validation")) {
+  failures.push("real_payment_requires_separate_authority");
+}
+
 const result = {
   schema: "staffordos.authority_registry_validation.v1",
   status: failures.length ? "failed" : "passed",
   failures,
   next_required_phase: registry.next_required_phase,
+  portfolio_roadmap: registry.portfolio_roadmap,
+  product_payment_phases: registry.product_payment_phases,
   blocked_actions: registry.blocked_actions
 };
 

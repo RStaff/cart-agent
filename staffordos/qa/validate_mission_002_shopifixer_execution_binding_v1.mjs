@@ -136,7 +136,8 @@ function run() {
   );
 
   assert(authorityRegistry?.current_blocker === null, "authority registry has no stale S2F current blocker", failures);
-  assert(authorityRegistry?.next_required_phase === "S2H_CONTROLLED_REAL_PAYMENT_VALIDATION", "authority registry points to S2H as next required phase", failures);
+  assert(authorityRegistry?.product_payment_phases?.ShopiFixer === "S2H_CONTROLLED_REAL_PAYMENT_VALIDATION", "ShopiFixer still requires S2H regardless of portfolio priority", failures);
+  assert(binding?.payment_authority?.next_payment_phase === authorityRegistry?.product_payment_phases?.ShopiFixer, "Mission 002 matches its product payment phase", failures);
   assert(!authorityRegistry?.blocked_actions?.includes("real_payment_validation"), "authority registry no longer blocks separately authorized real payment validation", failures);
   assert(authorityRegistryDoc.includes("S2F source-authority blocker: none"), "authority registry documentation records S2F blocker removal", failures);
   assert(paymentLifecycle.includes("None for S2F source authority"), "payment lifecycle registry records no S2F source-authority blocker", failures);
